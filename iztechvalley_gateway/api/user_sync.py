@@ -2,11 +2,16 @@ import frappe
 
 @frappe.whitelist(allow_guest=True)
 def sync_user_from_tenant(user_data, tenant_domain):
-    """Receive user data from tenant and sync (add/update/delete) on Front Door."""
-    
+    """Receive user data from tenant and sync (add/update/delete/rename) on Front Door."""
+
     # Set user to Administrator to bypass permissions
     frappe.set_user("Administrator")
-    
+
+    # Everything below writes User / User Tenant Access rows on a tenant's behalf, and
+    # those writes fire this app's own User hooks. Without this flag each one POSTs
+    # straight back here — see sync_to_front_door in hooks_backup/user_hooks.py.
+    frappe.flags.in_tenant_user_sync = True
+
     # Clean tenant_domain (remove port if exists)
     tenant_domain = tenant_domain.split(":")[0].strip().lower()
     action = user_data.get("action", "insert")
@@ -44,6 +49,53 @@ def sync_user_from_tenant(user_data, tenant_domain):
             # User still has access to other sites - keep the user
             return {"status": "success", "message": f"Access removed for {email} on {tenant_site}. User still has access to {remaining_access} other site(s)"}
     
+    # =================================================================
+    # RENAME ACTION - a login email was corrected on ONE tenant
+    # =================================================================
+    # Deliberately NOT a rename of the Front Door's own User record. Renaming here
+    # would drag every access row with it, including rows for other sites that still
+    # know this person by the old address and were never asked to change.
+    if action == "rename":
+        old_email = user_data.get("old_email")
+        if not old_email:
+            return {"status": "error", "message": "old_email is required for a rename"}
+        if old_email == email:
+            return {"status": "success", "message": f"No change for {email}"}
+
+        # The new identity has to exist before anything can point at it.
+        if not frappe.db.exists("User", email):
+            frappe.get_doc({
+                "doctype": "User",
+                "email": email,
+                "first_name": first_name,
+                "last_name": last_name,
+                "send_welcome_email": 0,
+                "enabled": enabled
+            }).insert(ignore_permissions=True)
+            frappe.db.commit()
+
+        # Move ONLY this tenant's access across.
+        frappe.db.delete("User Tenant Access", {"user": old_email, "tenant_site": tenant_site})
+        if not frappe.db.exists("User Tenant Access", {"user": email, "tenant_site": tenant_site}):
+            from frappe.client import insert
+            insert({
+                "doctype": "User Tenant Access",
+                "user": email,
+                "tenant_site": tenant_site
+            })
+        frappe.db.commit()
+
+        # Same rule the delete branch uses: an identity with access to nothing is not
+        # an identity the Front Door needs to keep.
+        remaining_access = frappe.db.count("User Tenant Access", {"user": old_email})
+        if remaining_access == 0:
+            if frappe.db.exists("User", old_email):
+                frappe.delete_doc("User", old_email, force=True)
+                frappe.db.commit()
+            return {"status": "success", "message": f"Renamed {old_email} -> {email} on {tenant_site} (old identity removed)"}
+
+        return {"status": "success", "message": f"Renamed {old_email} -> {email} on {tenant_site}. {old_email} still has access to {remaining_access} other site(s)"}
+
     # =================================================================
     # INSERT or UPDATE ACTION - Create or update user
     # =================================================================
