@@ -35,12 +35,12 @@ def get_context(context):
         
         user_email = data["message"]["user"]
         
-        # تسجيل الدخول مباشرة بدون كلمة مرور
+        # تسجيل الدخول مباشرة بدون كلمة مرور.
+        # login_as() تستدعي post_login() داخلياً — واستدعاؤها مرة أخرى كان يُنشئ
+        # جلسة ثانية ويشغّل مُطلِقات on_login مرتين لكل دخول.
         from frappe.auth import LoginManager
-        login_manager = LoginManager()
-        login_manager.login_as(user_email)
-        login_manager.post_login()
-        
+        LoginManager().login_as(user_email)
+
         # التوجيه إلى الصفحة الرئيسية
         frappe.local.response["type"] = "redirect"
         frappe.local.response["location"] = "/app"

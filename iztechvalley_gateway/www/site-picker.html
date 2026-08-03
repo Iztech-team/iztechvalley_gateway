@@ -30,6 +30,10 @@
         box-shadow: 0 4px 12px rgba(37, 99, 235, 0.1);
         transform: translateY(-2px);
     }
+    .site-card.is-busy {
+        opacity: 0.55;
+        pointer-events: none;
+    }
     .site-name {
         font-size: 1.1rem;
         font-weight: 600;
@@ -40,34 +44,52 @@
         color: #6b7280;
         margin-top: 0.25rem;
     }
+    .no-access {
+        text-align: center;
+        color: #6b7280;
+    }
 </style>
 
 <div class="container">
     <h2>Choose a workspace</h2>
-    <div id="sites" class="site-grid"></div>
+
+    {% if sites %}
+    <div class="site-grid">
+        {% for site in sites %}
+        <div class="site-card" data-site="{{ site.name }}">
+            <div class="site-name">{{ site.site_name }}</div>
+            <div class="site-domain">{{ site.domain }}</div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="no-access">This account has no active workspace yet. Please contact your administrator.</p>
+    {% endif %}
 </div>
 
 <script>
-    const sites = JSON.parse(sessionStorage.getItem('accessible_sites') || '[]');
-    const credentials = JSON.parse(sessionStorage.getItem('user_credentials') || '{}');
-    
-    if (sites.length === 0) {
-        window.location.href = '/sso_login_page';
-    }
-    
-    const container = document.getElementById('sites');
-    
-    sites.forEach(site => {
-        const card = document.createElement('div');
-        card.className = 'site-card';
-        card.innerHTML = `
-            <div class="site-name">${site.site_name}</div>
-            <div class="site-domain">${site.domain}</div>
-        `;
-        card.addEventListener('click', () => {
-            window.location.href = `//${site.domain}/sso_login?token=${encodeURIComponent(site.sso_token)}`;
+    // A token is minted PER PICK, not once at login. The old page reused one token
+    // across every card, so the first workspace consumed it and the rest answered
+    // "already-used" until the user logged in again.
+    document.querySelectorAll('.site-card').forEach(function (card) {
+        card.addEventListener('click', function () {
+            card.classList.add('is-busy');
+            frappe.call({
+                method: 'iztechvalley_gateway.api.tenant_picker.issue_token_for_site',
+                args: { tenant_site: card.dataset.site },
+                callback: function (r) {
+                    var m = r && r.message;
+                    if (!m || !m.token) {
+                        card.classList.remove('is-busy');
+                        return;
+                    }
+                    window.location.href = '//' + m.domain + '/sso_login?token=' + encodeURIComponent(m.token);
+                },
+                error: function () {
+                    card.classList.remove('is-busy');
+                }
+            });
         });
-        container.appendChild(card);
     });
 </script>
 {% endblock %}
