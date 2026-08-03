@@ -148,6 +148,9 @@ doc_events = {
     "User": {
         "after_insert": "iztechvalley_gateway.hooks_backup.user_hooks.after_insert_user",
         "on_update": "iztechvalley_gateway.hooks_backup.user_hooks.on_update_user",
+        # A rename fires ONLY after_rename — never on_update — so without this entry a
+        # corrected login email never reaches the Front Door.
+        "after_rename": "iztechvalley_gateway.hooks_backup.user_hooks.after_rename_user",
         "before_delete": "iztechvalley_gateway.hooks_backup.user_hooks.before_delete_user",
         "on_trash": "iztechvalley_gateway.hooks_backup.user_hooks.on_trash_user",
         "validate": "iztechvalley_gateway.hooks_backup.user_hooks.validate_user"
