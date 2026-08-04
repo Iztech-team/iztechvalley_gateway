@@ -1,8 +1,9 @@
 import frappe
-import hashlib
-import json
 import secrets
+from frappe.rate_limiter import rate_limit
 from frappe.utils import now_datetime, add_to_date
+
+from iztechvalley_gateway.auth.tenant_auth import require_tenant_secret
 
 
 @frappe.whitelist()
@@ -61,11 +62,24 @@ def _create_sso_token(usr, site_names):
 
 
 @frappe.whitelist(allow_guest=True)
+@rate_limit(key="usr", limit=10, seconds=60)
 def verify_user_credentials(usr, pwd):
-    """Verify user credentials against all tenants and return accessible sites with token."""
+    """Verify user credentials against all tenants and return accessible sites with token.
+
+    This has to stay reachable without a session -- it is the login endpoint, baked into
+    every shipped POS binary and called by the proxy for the Admin Panel. So it is
+    rate-limited instead of closed.
+
+    The rate limit buckets on (source IP, username), which is why it does not hurt a
+    busy shop: tills sit behind one NAT address but sign in as *different* cashiers, so
+    they land in different buckets, and a single login costs at most two calls. Ten a
+    minute mirrors each shop's own allow_consecutive_login_attempts, so this endpoint
+    can no longer push a shop past its own lockout -- every attempt routed through here
+    arrives at the shop wearing the *master's* IP, which is what made it a way to
+    launder brute force in the first place.
+    """
     import requests
-    from frappe import _
-    
+
     # Get all active tenant sites
     all_sites = frappe.get_all("Tenant Site", filters={"is_active": 1}, fields=["name", "site_name", "domain"])
     
@@ -87,8 +101,10 @@ def verify_user_credentials(usr, pwd):
                 data = response.json()
                 if data.get("message") == "Logged In":
                     accessible_site_names.append(site["name"])
-                    frappe.log_error(f"Login successful for {usr} on {site['domain']}", "SSO Login")
         except Exception as e:
+            # Reachability of the tenant, not who was trying to sign in. A success used
+            # to be logged here too, which wrote a username into the Error Log on every
+            # single login.
             frappe.log_error(f"Failed to check tenant {site['domain']}: {str(e)}", "SSO Login")
     
     if not accessible_site_names:
@@ -113,7 +129,14 @@ def verify_user_credentials(usr, pwd):
 
 @frappe.whitelist(allow_guest=True)
 def validate_sso_token(token, tenant_site):
-    """Called by tenant to validate SSO token."""
+    """Called by a tenant's own /sso_login page to validate an SSO token.
+
+    Server-to-server only -- the browser never reaches this, it reaches the tenant page
+    that calls it -- so it carries the bench's shared secret. `allow_guest` stays
+    because that call has no Frappe session; the secret replaces the session.
+    """
+    require_tenant_secret()
+
     record = frappe.db.get_value(
         "SSO Token",
         {"token": token, "used": 0},
@@ -135,7 +158,8 @@ def validate_sso_token(token, tenant_site):
     tenant_site_name = frappe.db.get_value("Tenant Site", {"domain": tenant_site}, "name")
     
     if tenant_site_name not in allowed:
-        return {"status": "error", "message": f"Token not valid for this site. Allowed: {allowed}, Got: {tenant_site_name}"}
+        # Deliberately does not name the sites the token IS good for.
+        return {"status": "error", "message": "Token not valid for this site"}
     
     # One-time use - mark as used
     frappe.db.set_value("SSO Token", record.name, "used", 1)

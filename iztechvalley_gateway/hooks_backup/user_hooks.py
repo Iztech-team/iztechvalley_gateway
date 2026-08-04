@@ -1,6 +1,9 @@
 import frappe
 import requests
 
+from iztechvalley_gateway.auth.tenant_auth import tenant_auth_headers
+
+
 def sync_to_front_door(doc, action, old_email=None):
     """Helper function to sync user changes to Front Door"""
     print(f"=== sync_to_front_door called with action: {action} for {doc.name} ===", flush=True)
@@ -42,7 +45,7 @@ def sync_to_front_door(doc, action, old_email=None):
             front_door_url,
             json={"user_data": user_data, "tenant_domain": tenant_domain},
             timeout=5,
-            headers={"Content-Type": "application/json"}
+            headers={"Content-Type": "application/json", **tenant_auth_headers()}
         )
         frappe.log_error(f"User sync ({action}) to Front Door: {response.status_code} - {response.text[:200]}", "User Sync")
     except Exception as e:
