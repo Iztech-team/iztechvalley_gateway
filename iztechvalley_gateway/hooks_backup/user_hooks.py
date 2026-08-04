@@ -59,13 +59,22 @@ def on_update_user(doc, method):
     sync_to_front_door(doc, "update")
 
 
-def after_rename_user(doc, old_name, new_name, merge=False):
+def after_rename_user(doc, method, old_name, new_name, merge=False):
     """Called after a User is renamed — i.e. a login email was corrected.
 
     This hook is REQUIRED for a rename to reach the Front Door at all. rename_doc
     runs `after_rename` and nothing else — it never fires `on_update`
     (frappe/model/rename_doc.py) — so without this the master would keep listing the
     old address forever while the tenant had already moved on.
+
+    `method` is NOT optional and must stay second, even though nothing here uses it.
+    Frappe dispatches every doc_events handler through Document.hook as
+    `f(self, method, *args)`, so an `after_rename` handler is called with five
+    positional arguments: (doc, method, old, new, merge). Declaring it without
+    `method` raised `TypeError: takes from 3 to 4 positional arguments but 5 were
+    given` INSIDE rename_doc, which failed the whole rename — so correcting a login
+    email was refused outright until this was fixed. The other handlers in this file
+    take `(doc, method)` for the same reason.
 
     A merge is not a rename: it folds two accounts into one, the proxy never asks
     for it, and reporting it as a rename would tell the Front Door to move access
