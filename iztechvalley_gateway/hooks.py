@@ -270,14 +270,12 @@ on_session_creation = "iztechvalley_gateway.auth.session.on_session_creation"
 # Include front_door styles on web pages (notably /me)
 web_include_css = "/assets/iztechvalley_gateway/css/front_door.css"
 
-# SSO: Validate token before each request
-#before_app_request = "iztechvalley_gateway.auth.sso.validate_sso_token"
+# Server-to-server: the tenant's User hooks POST here with no session and no CSRF
+# token. Safe because sync_user_from_tenant now demands the bench's shared secret --
+# see iztechvalley_gateway/auth/tenant_auth.py.
 csrf_exempted_paths = [
     "api/method/iztechvalley_gateway.api.user_sync.sync_user_from_tenant"
 ]
 
-system_settings = {
-    "allow_guest_to_access_user_api": 1
-}
 # Installation
 after_install = "iztechvalley_gateway.install.after_install"

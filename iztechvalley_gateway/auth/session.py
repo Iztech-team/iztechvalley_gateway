@@ -27,9 +27,12 @@ def on_session_creation(login_manager=None):
     elif len(sites) == 1:
         # Exactly one site - redirect directly with SSO token
         site = sites[0]
-        from iztechvalley_gateway.api.tenant_picker import generate_sso_token
-        token = generate_sso_token(user, site["name"])
-        redirect_url = f"//{site['domain']}/sso_login?sso_token={quote(token)}"
+        # Was `generate_sso_token`, which does not exist, passed as `?sso_token=`,
+        # which /sso_login does not read -- so this branch raised AttributeError at
+        # login for anyone with exactly one accessible site.
+        from iztechvalley_gateway.api.tenant_picker import _create_sso_token
+        token = _create_sso_token(user, [site["name"]])
+        redirect_url = f"//{site['domain']}/sso_login?token={quote(token)}"
         frappe.local.response["type"] = "redirect"
         frappe.local.response["location"] = redirect_url
     else:

@@ -1,6 +1,8 @@
 import frappe
 import requests
 
+from iztechvalley_gateway.auth.tenant_auth import tenant_auth_headers
+
 no_cache = 1
 
 def get_context(context):
@@ -23,7 +25,7 @@ def get_context(context):
             f"{gateway_url}/api/method/iztechvalley_gateway.api.tenant_picker.validate_sso_token",
             data={"token": token, "tenant_site": tenant_site},
             timeout=5,
-            headers={"Accept": "application/json"}
+            headers={"Accept": "application/json", **tenant_auth_headers()}
         )
         
         if response.status_code != 200:

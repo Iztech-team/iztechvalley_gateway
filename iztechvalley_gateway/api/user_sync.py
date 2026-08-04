@@ -1,8 +1,16 @@
 import frappe
 
+from iztechvalley_gateway.auth.tenant_auth import require_tenant_secret
+
+
 @frappe.whitelist(allow_guest=True)
 def sync_user_from_tenant(user_data, tenant_domain):
     """Receive user data from tenant and sync (add/update/delete/rename) on Front Door."""
+
+    # FIRST, before anything else. Everything below runs as Administrator and the
+    # delete branch destroys a user permanently, so this must not be reachable by
+    # naming a tenant domain -- a public hostname is not a credential.
+    require_tenant_secret()
 
     # Set user to Administrator to bypass permissions
     frappe.set_user("Administrator")
