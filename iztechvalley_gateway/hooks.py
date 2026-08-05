@@ -144,6 +144,11 @@ app_license = "mit"
 # 		"on_trash": "method"
 # 	}
 # }
+# Every entry here must be a hook Frappe actually dispatches, and must mean what its
+# name says. Two former entries — "before_delete" (never fired by Frappe at all) and
+# "validate" (fires on every save and insert, never on a delete) — were both wired to
+# report a DELETION. See the note in hooks_backup/user_hooks.py; test_user_hooks.py
+# fails if either is re-added.
 doc_events = {
     "User": {
         "after_insert": "iztechvalley_gateway.hooks_backup.user_hooks.after_insert_user",
@@ -151,9 +156,8 @@ doc_events = {
         # A rename fires ONLY after_rename — never on_update — so without this entry a
         # corrected login email never reaches the Front Door.
         "after_rename": "iztechvalley_gateway.hooks_backup.user_hooks.after_rename_user",
-        "before_delete": "iztechvalley_gateway.hooks_backup.user_hooks.before_delete_user",
+        # The one and only delete hook: frappe/model/delete_doc.py:165.
         "on_trash": "iztechvalley_gateway.hooks_backup.user_hooks.on_trash_user",
-        "validate": "iztechvalley_gateway.hooks_backup.user_hooks.validate_user"
     }
 }
 # Scheduled Tasks
