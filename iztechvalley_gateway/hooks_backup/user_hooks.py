@@ -6,7 +6,11 @@ from iztechvalley_gateway.auth.tenant_auth import tenant_auth_headers
 
 def sync_to_front_door(doc, action, old_email=None):
     """Helper function to sync user changes to Front Door"""
-    print(f"=== sync_to_front_door called with action: {action} for {doc.name} ===", flush=True)
+    # (A debug print used to sit here. It ran BEFORE the guards below, so it announced
+    # a "delete" even for calls that were then suppressed -- which is exactly how the
+    # spurious-delete bug stayed invisible for months. The frappe.log_error at the end
+    # records what actually happened.)
+
     # Never bounce back a write the Front Door itself just made on a tenant's behalf.
     # sync_user_from_tenant writes User and User Tenant Access rows, which fire these
     # same hooks; without this the master POSTs every one of them straight back to
@@ -88,18 +92,32 @@ def after_rename_user(doc, method, old_name, new_name, merge=False):
     sync_to_front_door(doc, "rename", old_email=old_name)
 
 
-def before_delete_user(doc, method):
-    """Called before a User is deleted"""
-    sync_to_front_door(doc, "delete")
-
 def on_trash_user(doc, method):
-    """Called when a User is deleted (trashed)"""
-    print(f"=== on_trash_user called for {doc.name} on {frappe.local.site} ===", flush=True)
+    """Called when a User is deleted. The ONLY delete hook — see the note below."""
     sync_to_front_door(doc, "delete")
 
-def validate_user(doc, method):
-    """Called when a user is being validated (including before delete)"""
-    # Check if the user is being deleted
-    if doc.flags.ignore_permissions:
-        # User is being deleted
-        sync_to_front_door(doc, "delete")
+
+# ── Two handlers used to live here, and both were wrong. Do not bring them back. ──
+#
+# `before_delete_user` never ran. `before_delete` is not a hook Frappe fires:
+# `grep -rn 'run_method(.before_delete' apps/frappe/frappe/` finds nothing, while
+# `on_trash` is dispatched at frappe/model/delete_doc.py:165. It was inert from the
+# day it was written.
+#
+# `validate_user` was worse. It read "if doc.flags.ignore_permissions: sync
+# delete", on the theory that a privileged save meant a deletion. Both halves are
+# false. Frappe's delete path runs before_reload, on_trash, on_change, after_delete
+# and NEVER validate, so it could not catch the case it was written for. And
+# `validate` runs on every save AND every insert (document.py run_before_save_methods),
+# while `ignore_permissions` is set by virtually all server-side saves — the proxy
+# uses save(ignore_permissions=True) throughout. So every staff edit told the Front
+# Door to DELETE that person, and the on_update sync a moment later re-created them;
+# every staff *creation* sent delete → insert → update. It self-healed only while the
+# follow-up call succeeded. When it didn't, the person silently vanished from the
+# site picker, and meanwhile the master's Deleted Document table filled with phantom
+# deletions that obstructed the 2026-08-02 breach investigation.
+#
+# Both arrived in d11edfa (2026-05-17) as debugging attempts; that commit's own
+# message registers only "after_insert, on_update, on_trash".
+#
+# test_user_hooks.py asserts the resulting contract directly.
