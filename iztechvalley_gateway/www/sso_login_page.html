@@ -89,27 +89,25 @@
         })
         .then(response => response.json())
         .then(data => {
-            console.log('Response:', data);
-            
-            if (data.message && data.message.length === 0) {
+            var sites = (data && data.message) || [];
+
+            if (sites.length === 0) {
                 messageDiv.textContent = 'Invalid credentials or no access to any site.';
                 messageDiv.classList.add('alert-danger');
                 messageDiv.style.display = 'block';
-            } else if (data.message && data.message.length === 1) {
-                const site = data.message[0];
-                messageDiv.textContent = 'Redirecting...';
-                messageDiv.classList.add('alert-success');
-                messageDiv.style.display = 'block';
-                setTimeout(function() {
-                    console.log('Site object:', site);
-                    console.log('Token:', site.sso_token);
-                    window.location.href = '//' + site.domain + '/sso_login?token=' + encodeURIComponent(site.sso_token);
-                }, 500);
-            } else if (data.message && data.message.length > 1) {
-                sessionStorage.setItem('accessible_sites', JSON.stringify(data.message));
-                sessionStorage.setItem('user_credentials', JSON.stringify({ usr: usr, pwd: pwd }));
-                window.location.href = '/site-picker';
+                return;
             }
+
+            /* Both cases go to /site-picker and nothing is stored here.
+               - It redirects on its own when there is exactly one site, so a single-site
+                 user still never picks anything.
+               - Tokens are minted there, per pick.
+               The password is deliberately not kept: sessionStorage used to hold it in
+               plaintext for the whole browser session. */
+            messageDiv.textContent = 'Signing in...';
+            messageDiv.classList.add('alert-success');
+            messageDiv.style.display = 'block';
+            window.location.href = '/site-picker';
         })
         .catch(function(error) {
             console.error('Error:', error);
